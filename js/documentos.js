@@ -212,15 +212,17 @@ const docGroups=[
           {id:'nome-func',label:'Nome do funcionário',tipo:'text'},
           {id:'cargo-func',label:'Cargo',tipo:'text'},
           {id:'mes',label:'Mês',tipo:'select-mes'},
-          {id:'ano',label:'Ano',tipo:'number',default:new Date().getFullYear().toString()}
+          {id:'ano',label:'Ano',tipo:'select',opts:[String(new Date().getFullYear()),String(new Date().getFullYear()+1)]}
         ],
         template:(f,g)=>{
           const ano=parseInt(f.ano)||state.year;
           let mi=MONTHS.findIndex(m=>m.toUpperCase()===(f.mes||'').toUpperCase()); if(mi<0)mi=0;
           const dias=getDaysInMonth(ano,mi);
           const rows=[];
-          for(let d=1;d<=dias;d++){rows.push(`${String(d).padStart(2,'0')} ${DIAS_SEMANA_PONTO[new Date(ano,mi,d).getDay()].padEnd(8)} | Entrada ____ | Saída alm. ____ | Retorno ____ | Saída ____ | Assinatura ________`);}
-          return `FOLHA DE PONTO — ${MONTHS[mi].toUpperCase()}/${ano}\n${g.nome}\nFuncionário: ${f['nome-func']||'[nome]'}${f['cargo-func']?' — '+f['cargo-func']:''}\n\n${rows.join('\n')}\n\n(O PDF sai em tabela formatada, uma folha por mês.)`;
+          const fi=parseInt((document.getElementById('func-doc-selector')||{}).value)||0;
+          const esc=getEscalaFunc((state.funcionarios||[])[fi]); const res=resumoEscala(esc);
+          for(let d=1;d<=dias;d++){const wd=new Date(ano,mi,d).getDay();rows.push(`${String(d).padStart(2,'0')} ${DIAS_SEMANA_PONTO[wd].padEnd(8)} | ${esc[wd].folga?'FOLGA':'Entrada ____ | Saída alm. ____ | Retorno ____ | Saída ____ | Assinatura ________'}`);}
+          return `FOLHA DE PONTO — ${MONTHS[mi].toUpperCase()}/${ano}\n${g.nome}\nFuncionário: ${f['nome-func']||'[nome]'}${f['cargo-func']?' — '+f['cargo-func']:''}\nHorários: ${res.horarios}\nFolgas fixas: ${res.folgas} | Carga semanal: ${res.total}\n\n${rows.join('\n')}\n\n(O PDF sai em tabela formatada, uma folha por mês.)`;
         }
       },
       {id:'capa-balancete',icon:'📊',nome:'Capa Balancete',desc:'Capa para o demonstrativo financeiro mensal',
@@ -624,29 +626,54 @@ function closeDocEditor(){
   docFotos=[];
 }
 
+// Feriados de um ano: usa os cadastrados; se o ano ainda não tem nenhum (ex.: ano seguinte),
+// projeta os fixos a partir do ano cadastrado e calcula os móveis (Carnaval, Paixão, Corpus Christi) pela Páscoa.
+function feriadosParaAno(ano){
+  const lista=(state.feriados||[]);
+  const doAno=lista.filter(f=>f.data.startsWith(ano+'-')).map(f=>({data:f.data,desc:f.desc}));
+  if(doAno.length) return doAno;
+  const a=ano%19,b=Math.floor(ano/100),c=ano%100,d=Math.floor(b/4),e=b%4,ff=Math.floor((b+8)/25),gg=Math.floor((b-ff+1)/3);
+  const h=(19*a+b-d-gg+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+  const mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1;
+  const pascoa=new Date(ano,mes-1,dia);
+  const iso=dt=>`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+  const off=n=>{const x=new Date(pascoa);x.setDate(x.getDate()+n);return iso(x);};
+  const moveis=[{data:off(-48),desc:'Segunda de Carnaval'},{data:off(-47),desc:'Terça de Carnaval'},{data:off(-46),desc:'Quarta de Cinzas (até 14h)'},{data:off(-2),desc:'Paixão de Cristo'},{data:off(60),desc:'Corpus Christi'}];
+  const movel=/carnaval|cinzas|paix|corpus/i;
+  const base=lista.filter(f=>!movel.test(f.desc)&&f.data.startsWith(String(state.year)+'-')).map(f=>({data:ano+f.data.slice(4),desc:f.desc}));
+  return [...moveis,...base];
+}
+
 const DIAS_SEMANA_PONTO=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 
 // HTML de UMA folha de ponto (1 mês), pronta pra imprimir em A4 retrato
-function buildFolhaPontoHTML(mi,ano,nome,cargo,ultima){
+function buildFolhaPontoHTML(mi,ano,nome,cargo,ultima,escala){
+  const esc=escala||escalaPadrao(); const res=resumoEscala(esc);
   const g=state.gestao;
   const dias=getDaysInMonth(ano,mi);
   const fer={};
-  (state.feriados||[]).forEach(f=>{const p=f.data.split('-').map(Number);if(p[0]===ano&&p[1]===mi+1)fer[p[2]]=f.desc;});
+  feriadosParaAno(ano).forEach(f=>{const p=f.data.split('-').map(Number);if(p[0]===ano&&p[1]===mi+1)fer[p[2]]=f.desc;});
   const th='style="border:1px solid #000;padding:3px 4px;background:#e8e8e8;font-size:9pt"';
   let rows='';
   for(let d=1;d<=dias;d++){
     const wd=new Date(ano,mi,d).getDay();
     const fim=wd===0||wd===6, fe=fer[d];
-    const bg=(fim||fe)?'background:#efefef;':'';
+    const bg=(fe)?'background:#efefef;':'';
+    const folga=esc[wd]&&esc[wd].folga;
+    const bg2=folga?'background:#d9d9d9;':bg;
     const nomeDia=DIAS_SEMANA_PONTO[wd]+(fe?`<div style="font-size:6.5pt;line-height:1;color:#444">${fe}</div>`:'');
-    const td=`style="border:1px solid #000;${bg}height:6.3mm;padding:0 4px;font-size:9.5pt"`;
-    rows+=`<tr><td ${td} align="center">${String(d).padStart(2,'0')}</td><td ${td}>${nomeDia}</td><td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td></tr>`;
+    const td=`style="border:1px solid #000;${bg2}height:6.3mm;padding:0 4px;font-size:9.5pt"`;
+    const resto=folga
+      ?`<td ${td} colspan="5" align="center"><b style="letter-spacing:3px;font-size:9pt;color:#444">FOLGA</b></td>`
+      :`<td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td>`;
+    rows+=`<tr><td ${td} align="center">${String(d).padStart(2,'0')}</td><td ${td}>${nomeDia}</td>${resto}</tr>`;
   }
   return `<div style="font-family:Arial,sans-serif;${ultima?'':'page-break-after:always;'}">
     <div style="text-align:center;font-weight:700;font-size:12pt">${(g.nome||'').toUpperCase()}</div>
     <div style="text-align:center;font-size:8.5pt;color:#444">CNPJ ${g.cnpj||''} — ${g.endereco||''}</div>
     <div style="text-align:center;font-weight:700;font-size:13pt;margin:6px 0 4px">FOLHA DE PONTO — ${MONTHS[mi].toUpperCase()}/${ano}</div>
     <div style="font-size:10pt;margin-bottom:6px"><b>Funcionário:</b> ${nome||'______________________________'}${cargo?' &nbsp;&nbsp;<b>Cargo:</b> '+cargo:''}</div>
+    <div style="font-size:8.5pt;border:1px solid #999;background:#f4f4f4;padding:4px 6px;margin-bottom:6px;line-height:1.35"><b>Horários:</b> ${res.horarios}<br><b>Folgas fixas:</b> ${res.folgas} &nbsp;|&nbsp; <b>Carga semanal:</b> ${res.total}</div>
     <table style="border-collapse:collapse;width:100%">
       <thead><tr><th ${th} width="7%">Dia</th><th ${th} width="15%">Dia da semana</th><th ${th} width="12%">Entrada</th><th ${th} width="13%">Saída almoço</th><th ${th} width="13%">Retorno almoço</th><th ${th} width="12%">Saída</th><th ${th}>Assinatura</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -668,7 +695,8 @@ function lerCamposFolhaPonto(){
   document.querySelectorAll('#doc-form-fields [data-field]').forEach(el=>{f[el.dataset.field]=el.value;});
   const ano=parseInt(f.ano)||state.year;
   let mi=MONTHS.findIndex(m=>m.toUpperCase()===(f.mes||'').toUpperCase()); if(mi<0)mi=0;
-  return {nome:f['nome-func']||'',cargo:f['cargo-func']||'',ano,mi};
+  const fi=parseInt((document.getElementById('func-doc-selector')||{}).value)||0;
+  return {nome:f['nome-func']||'',cargo:f['cargo-func']||'',ano,mi,escala:getEscalaFunc((state.funcionarios||[])[fi])};
 }
 
 function registrarHistoricoDoc(tipo,preview){
@@ -684,7 +712,7 @@ function registrarHistoricoDoc(tipo,preview){
 function generateDocPDF(){
   if(activeTemplate&&activeTemplate._folhaPonto){
     const c=lerCamposFolhaPonto();
-    abrirFolhasPonto([buildFolhaPontoHTML(c.mi,c.ano,c.nome,c.cargo,true)],`${MONTHS[c.mi]}/${c.ano}`);
+    abrirFolhasPonto([buildFolhaPontoHTML(c.mi,c.ano,c.nome,c.cargo,true,c.escala)],`${MONTHS[c.mi]}/${c.ano}`);
     registrarHistoricoDoc(activeTemplate.nome+` — ${MONTHS[c.mi]}/${c.ano}`,`Folha de ponto de ${c.nome||'funcionário'}`);
     return;
   }
@@ -761,7 +789,7 @@ function gerarTodosDoAno(){
   if(!activeTemplate)return;
   if(activeTemplate._folhaPonto){
     const c=lerCamposFolhaPonto();
-    abrirFolhasPonto(MONTHS.map((_,i)=>buildFolhaPontoHTML(i,c.ano,c.nome,c.cargo,i===11)),`ano ${c.ano} — 12 folhas`);
+    abrirFolhasPonto(MONTHS.map((_,i)=>buildFolhaPontoHTML(i,c.ano,c.nome,c.cargo,i===11,c.escala)),`ano ${c.ano} — 12 folhas`);
     registrarHistoricoDoc(activeTemplate.nome+` — ano completo ${c.ano}`,`12 folhas de ponto geradas (${c.nome||'funcionário'})`);
     return;
   }
