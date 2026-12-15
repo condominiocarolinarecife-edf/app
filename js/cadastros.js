@@ -301,6 +301,7 @@ function saveFuncionario(){
     obs:document.getElementById('func-obs').value.trim()
   };
   if(!dados.nome){document.getElementById('func-nome').focus();return;}
+  if(idx>=0 && state.funcionarios[idx] && state.funcionarios[idx].escala) dados.escala=state.funcionarios[idx].escala;
   if(idx>=0){state.funcionarios[idx]=dados;}
   else{state.funcionarios.push(dados);}
   // sync zelador name on gestao for use in documents
