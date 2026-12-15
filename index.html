@@ -1628,6 +1628,7 @@ textarea{resize:vertical;min-height:80px}
     <div class="modal-body">
       <div class="tabs">
         <button class="tab active" onclick="showTab(this,'conf-geral')">Geral</button>
+        <button class="tab" onclick="showTab(this,'conf-escala')">Escala de Trabalho</button>
         <button class="tab" onclick="showTab(this,'conf-ano')">Virada de Ano</button>
         <button class="tab" onclick="showTab(this,'conf-backup')">Dados</button>
         <button class="tab" onclick="showTab(this,'conf-senha')">Senha</button>
@@ -1641,6 +1642,11 @@ textarea{resize:vertical;min-height:80px}
             <span style="font-size:13px;color:var(--text2)">Incluir logo nos documentos gerados</span>
           </div>
         </div>
+      </div>
+      <div id="conf-escala" class="tab-content" style="display:none">
+        <div class="alert info" style="font-size:13px;margin-bottom:12px">Define os dias de folga e os horários de cada funcionário. Essas informações aparecem no cabeçalho da Folha de Ponto e marcam as folgas na tabela.</div>
+        <div class="form-group"><label class="form-label">Funcionário</label><select id="conf-esc-func" onchange="renderEscalaConfig(this.value)"></select></div>
+        <div id="conf-esc-tabela"></div>
       </div>
       <div id="conf-ano" class="tab-content" style="display:none">
         <div class="alert warning">
