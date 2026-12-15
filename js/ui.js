@@ -24,7 +24,7 @@ function changeYear(d){
 // ==================== MODAL ====================
 function showModal(id){
   document.getElementById(id).classList.add('open');
-  if(id==='modal-config'){const el=document.getElementById('conf-nome');if(el)el.value=state.gestao.nome||'';}
+  if(id==='modal-config'){const el=document.getElementById('conf-nome');if(el)el.value=state.gestao.nome||'';if(typeof renderEscalaConfig==='function')renderEscalaConfig();}
   if(id==='modal-add-funcionario'&&document.getElementById('func-edit-idx').value==='-1')resetFuncModal();
   if(id==='modal-lote-receita'){
     const sel=document.getElementById('lote-te-select');
