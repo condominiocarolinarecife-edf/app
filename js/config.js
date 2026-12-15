@@ -225,4 +225,3 @@ function escalaRestaurar(fi){
   state.funcionarios[fi].escala=escalaPadrao();
   save(); renderEscalaConfig(fi);
 }
-
