@@ -206,6 +206,23 @@ const docGroups=[
         ],
         template:(f,g)=>`${g.nome.toUpperCase()}\nCNPJ ${g.cnpj} — ${g.endereco}\n\nDECLARAÇÃO DE QUITAÇÃO DO CONDOMÍNIO\n\nEu, ${f['nome-sindico']||g.sindico||'[Síndico(a)]'}, na qualidade de síndica do ${g.nome}, situado à ${g.endereco}, declaro para os devidos fins que o apto. ${f.apto||'[apto]'} está adimplente com todas as obrigações junto a este condomínio, não havendo qualquer débito inerente à unidade autônoma até a presente data.\n\nPor ser verdade assino a presente.\n\n${f.data?formatDateBR(f.data):'Recife, ______ de __________ de '+state.year+'.'}\n\n\n___________________________________________________\n${f['nome-sindico']||g.sindico||'[Síndico(a)]'}\nSíndica ${g.nome}`
       },
+      {id:'folha-ponto',icon:'🕒',nome:'Folha de Ponto',desc:'Folha mensal de ponto (entrada, almoço, saída, assinatura) — 1 mês ou ano inteiro',
+        _folhaPonto:true,_selectFunc:true,
+        campos:[
+          {id:'nome-func',label:'Nome do funcionário',tipo:'text'},
+          {id:'cargo-func',label:'Cargo',tipo:'text'},
+          {id:'mes',label:'Mês',tipo:'select-mes'},
+          {id:'ano',label:'Ano',tipo:'number',default:new Date().getFullYear().toString()}
+        ],
+        template:(f,g)=>{
+          const ano=parseInt(f.ano)||state.year;
+          let mi=MONTHS.findIndex(m=>m.toUpperCase()===(f.mes||'').toUpperCase()); if(mi<0)mi=0;
+          const dias=getDaysInMonth(ano,mi);
+          const rows=[];
+          for(let d=1;d<=dias;d++){rows.push(`${String(d).padStart(2,'0')} ${DIAS_SEMANA_PONTO[new Date(ano,mi,d).getDay()].padEnd(8)} | Entrada ____ | Saída alm. ____ | Retorno ____ | Saída ____ | Assinatura ________`);}
+          return `FOLHA DE PONTO — ${MONTHS[mi].toUpperCase()}/${ano}\n${g.nome}\nFuncionário: ${f['nome-func']||'[nome]'}${f['cargo-func']?' — '+f['cargo-func']:''}\n\n${rows.join('\n')}\n\n(O PDF sai em tabela formatada, uma folha por mês.)`;
+        }
+      },
       {id:'capa-balancete',icon:'📊',nome:'Capa Balancete',desc:'Capa para o demonstrativo financeiro mensal',
         _capa:true,
         campos:[
@@ -348,8 +365,12 @@ function openDocTemplate(id){
 
   // Botão "Gerar todos do ano" só aparece pros recibos mensais recorrentes (VA e VT)
   const btnAno=document.getElementById('doc-gerar-ano-btn');
-  if(btnAno) btnAno.style.display=(t.id==='recibo-vale-alimentacao'||t.id==='recibo-vale-transporte')?'inline-flex':'none';
+  if(btnAno) btnAno.style.display=(t.id==='recibo-vale-alimentacao'||t.id==='recibo-vale-transporte'||t._folhaPonto)?'inline-flex':'none';
 
+  if(t._folhaPonto){
+    const selMes=form.querySelector('[data-field="mes"]');
+    if(selMes) selMes.value=MONTHS[new Date().getMonth()].toUpperCase();
+  }
   document.getElementById('doc-editor').style.display='block';
   document.getElementById('doc-editor').scrollIntoView({behavior:'smooth'});
   updateDocPreview();
@@ -384,6 +405,7 @@ function fillFuncData(idx, templateId){
   };
   set('nome-func', (f.nome||'').toUpperCase());
   set('cpf-func', f.cpf||'');
+  set('cargo-func', f.cargo||'');
   // VA card
   if(f.cartaoVA) set('cartao-va', f.cartaoVA);
   // VT card
@@ -602,7 +624,70 @@ function closeDocEditor(){
   docFotos=[];
 }
 
+const DIAS_SEMANA_PONTO=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+
+// HTML de UMA folha de ponto (1 mês), pronta pra imprimir em A4 retrato
+function buildFolhaPontoHTML(mi,ano,nome,cargo,ultima){
+  const g=state.gestao;
+  const dias=getDaysInMonth(ano,mi);
+  const fer={};
+  (state.feriados||[]).forEach(f=>{const p=f.data.split('-').map(Number);if(p[0]===ano&&p[1]===mi+1)fer[p[2]]=f.desc;});
+  const th='style="border:1px solid #000;padding:3px 4px;background:#e8e8e8;font-size:9pt"';
+  let rows='';
+  for(let d=1;d<=dias;d++){
+    const wd=new Date(ano,mi,d).getDay();
+    const fim=wd===0||wd===6, fe=fer[d];
+    const bg=(fim||fe)?'background:#efefef;':'';
+    const nomeDia=DIAS_SEMANA_PONTO[wd]+(fe?`<div style="font-size:6.5pt;line-height:1;color:#444">${fe}</div>`:'');
+    const td=`style="border:1px solid #000;${bg}height:6.3mm;padding:0 4px;font-size:9.5pt"`;
+    rows+=`<tr><td ${td} align="center">${String(d).padStart(2,'0')}</td><td ${td}>${nomeDia}</td><td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td><td ${td}></td></tr>`;
+  }
+  return `<div style="font-family:Arial,sans-serif;${ultima?'':'page-break-after:always;'}">
+    <div style="text-align:center;font-weight:700;font-size:12pt">${(g.nome||'').toUpperCase()}</div>
+    <div style="text-align:center;font-size:8.5pt;color:#444">CNPJ ${g.cnpj||''} — ${g.endereco||''}</div>
+    <div style="text-align:center;font-weight:700;font-size:13pt;margin:6px 0 4px">FOLHA DE PONTO — ${MONTHS[mi].toUpperCase()}/${ano}</div>
+    <div style="font-size:10pt;margin-bottom:6px"><b>Funcionário:</b> ${nome||'______________________________'}${cargo?' &nbsp;&nbsp;<b>Cargo:</b> '+cargo:''}</div>
+    <table style="border-collapse:collapse;width:100%">
+      <thead><tr><th ${th} width="7%">Dia</th><th ${th} width="15%">Dia da semana</th><th ${th} width="12%">Entrada</th><th ${th} width="13%">Saída almoço</th><th ${th} width="13%">Retorno almoço</th><th ${th} width="12%">Saída</th><th ${th}>Assinatura</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="display:flex;gap:30px;margin-top:9mm;font-size:9pt">
+      <div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:2px">${nome||'Funcionário'}</div>
+      <div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:2px">${g.sindico||'Síndico(a)'} — Síndica</div>
+    </div>
+  </div>`;
+}
+
+function abrirFolhasPonto(paginas,rotulo){
+  const win=window.open('','_blank');
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>@page{size:A4 portrait;margin:9mm}body{margin:0;padding:14px}@media print{button{display:none}body{padding:0}}</style></head><body><button onclick="window.print()" style="margin-bottom:14px;padding:8px 20px;font-size:13px">Imprimir / Salvar PDF (${rotulo})</button>${paginas.join('')}</body></html>`);
+}
+
+function lerCamposFolhaPonto(){
+  const f={};
+  document.querySelectorAll('#doc-form-fields [data-field]').forEach(el=>{f[el.dataset.field]=el.value;});
+  const ano=parseInt(f.ano)||state.year;
+  let mi=MONTHS.findIndex(m=>m.toUpperCase()===(f.mes||'').toUpperCase()); if(mi<0)mi=0;
+  return {nome:f['nome-func']||'',cargo:f['cargo-func']||'',ano,mi};
+}
+
+function registrarHistoricoDoc(tipo,preview){
+  state.docHistorico.unshift({tipo,data:new Date().toLocaleDateString('pt-BR'),preview});
+  save();
+  const hist=document.getElementById('doc-historico');
+  if(hist) hist.innerHTML=state.docHistorico.map(d=>`
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
+      <div><div style="font-size:13px;font-weight:500">${d.tipo}</div><div style="font-size:12px;color:var(--text3)">${d.data}</div></div>
+    </div>`).join('');
+}
+
 function generateDocPDF(){
+  if(activeTemplate&&activeTemplate._folhaPonto){
+    const c=lerCamposFolhaPonto();
+    abrirFolhasPonto([buildFolhaPontoHTML(c.mi,c.ano,c.nome,c.cargo,true)],`${MONTHS[c.mi]}/${c.ano}`);
+    registrarHistoricoDoc(activeTemplate.nome+` — ${MONTHS[c.mi]}/${c.ano}`,`Folha de ponto de ${c.nome||'funcionário'}`);
+    return;
+  }
   const g=state.gestao;
   let previewText='';
   if(activeTemplate&&activeTemplate._prevFerias){
@@ -674,6 +759,12 @@ function generateDocPDF(){
 // e recalculando por mês só o que muda (período, dias úteis, feriados).
 function gerarTodosDoAno(){
   if(!activeTemplate)return;
+  if(activeTemplate._folhaPonto){
+    const c=lerCamposFolhaPonto();
+    abrirFolhasPonto(MONTHS.map((_,i)=>buildFolhaPontoHTML(i,c.ano,c.nome,c.cargo,i===11)),`ano ${c.ano} — 12 folhas`);
+    registrarHistoricoDoc(activeTemplate.nome+` — ano completo ${c.ano}`,`12 folhas de ponto geradas (${c.nome||'funcionário'})`);
+    return;
+  }
   if(activeTemplate.id!=='recibo-vale-alimentacao' && activeTemplate.id!=='recibo-vale-transporte')return;
 
   const baseFields={};
